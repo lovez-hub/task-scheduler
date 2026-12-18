@@ -2,8 +2,8 @@
 
 #include <gtest/gtest.h>
 
-#include <functional>
-#include <iostream>
+#include <memory>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -106,8 +106,7 @@ TEST(SchedulerTest, MemberFunction) {
   auto result = scheduler.getResult<int>(task1Id);
   EXPECT_EQ(result, 42);
 
-  auto task2Id =
-      scheduler.add(&TestClass::setMessage, testObj, std::string("Hello"));
+  scheduler.add(&TestClass::setMessage, testObj, std::string("Hello"));
   scheduler.executeAll();
   EXPECT_EQ(testObj.message, "Hello");
 }
@@ -177,4 +176,95 @@ TEST(SchedulerTest, TypeConversions) {
 
   auto intTaskId = scheduler.add([]() { return 42; });
   EXPECT_FLOAT_EQ(scheduler.getResult<float>(intTaskId), 42.0f);
+}
+
+TEST(SchedulerTest, RejectsInvalidHandles) {
+  TTaskScheduler scheduler;
+  scheduler.add([] { return 7; });
+  EXPECT_THROW(scheduler.getFutureResult<int>(42), std::out_of_range);
+  EXPECT_THROW(scheduler.getResult<int>(42), std::out_of_range);
+}
+
+TEST(SchedulerTest, ReusesSharedInputsAndSkipsUnrelatedTasks) {
+  TTaskScheduler scheduler;
+  int calls = 0;
+  bool unused = false;
+  scheduler.add([&] { unused = true; });
+  auto id = scheduler.add([&] { ++calls; return 7; });
+  auto value = scheduler.getFutureResult<int>(id);
+  auto sum = scheduler.add([](int a, int b) { return a + b; }, value, value);
+  EXPECT_EQ(scheduler.getResult<int>(sum), 14);
+  EXPECT_EQ(scheduler.getResult<int>(sum), 14);
+  EXPECT_EQ(calls, 1);
+  EXPECT_FALSE(unused);
+}
+
+TEST(SchedulerTest, RetriesOnlyFailedTasks) {
+  TTaskScheduler scheduler;
+  int calls = 0;
+  int tries = 0;
+  auto parent = scheduler.add([&] { ++calls; return 6; });
+  auto child = scheduler.add([&](int n) {
+    if (++tries == 1) throw std::runtime_error("first attempt");
+    return n * 7;
+  }, scheduler.getFutureResult<int>(parent));
+  EXPECT_THROW(scheduler.getResult<int>(child), std::runtime_error);
+  EXPECT_EQ(scheduler.getResult<int>(child), 42);
+  EXPECT_EQ(calls, 1);
+  EXPECT_EQ(tries, 2);
+}
+
+TEST(SchedulerTest, ReportsCyclesAndKeepsIndependentTasksRunnable) {
+  TTaskScheduler scheduler;
+  TTaskScheduler::TaskId id = 0;
+  id = scheduler.add([&] { return scheduler.getResult<int>(id); });
+  EXPECT_THROW(scheduler.getResult<int>(id), std::logic_error);
+  auto independent = scheduler.add([] { return 42; });
+  EXPECT_EQ(scheduler.getResult<int>(independent), 42);
+}
+
+TEST(SchedulerTest, ResolvesDeepChainsWithoutCallStackGrowth) {
+  TTaskScheduler scheduler;
+  auto last = scheduler.add([] { return 0; });
+  for (int i = 0; i < 25000; ++i) {
+    last = scheduler.add([](int n) { return n + 1; },
+                         scheduler.getFutureResult<int>(last));
+  }
+  EXPECT_EQ(scheduler.getResult<int>(last), 25000);
+}
+
+TEST(SchedulerTest, OrdinaryObjectsWithIdsAreNotFutures) {
+  struct Entity {
+    int getId() const { return 11; }
+  };
+  TTaskScheduler scheduler;
+  auto task = scheduler.add([](const Entity& e) { return e.getId(); }, Entity{});
+  EXPECT_EQ(scheduler.getResult<int>(task), 11);
+}
+
+TEST(SchedulerTest, OwnsTemporaryCallablesAndCopiesFutureHandles) {
+  TTaskScheduler scheduler;
+  auto source = scheduler.add([p = std::make_unique<int>(21)] { return *p; });
+  auto other = scheduler.add([] { return -1; });
+  auto future = scheduler.getFutureResult<int>(source);
+  auto twice = scheduler.add([](int v) { return 2 * v; }, future);
+  future = scheduler.getFutureResult<int>(other);
+  EXPECT_EQ(scheduler.getResult<int>(twice), 42);
+}
+
+TEST(SchedulerTest, SupportsMemberFunctionsAndMixedArguments) {
+  struct Counter {
+    int n = 0;
+    void increment() { ++n; }
+    int sum(int x, int y) const { return n + x + y; }
+  };
+  TTaskScheduler scheduler;
+  Counter counter;
+  auto increment = scheduler.add(&Counter::increment, counter);
+  scheduler.getResult<void>(increment);
+  auto number = scheduler.add([] { return 40; });
+  auto sum = scheduler.add(&Counter::sum, counter, 1,
+                           scheduler.getFutureResult<int>(number));
+  EXPECT_EQ(scheduler.getResult<int>(sum), 42);
+  EXPECT_EQ(counter.n, 1);
 }

@@ -46,8 +46,22 @@ struct remove_reference<T&&> {
 };
 
 template <typename T>
+struct remove_cv {
+  using type = T;
+};
+
+template <typename T>
+struct remove_cv<const T> : remove_cv<T> {};
+
+template <typename T>
+struct remove_cv<volatile T> : remove_cv<T> {};
+
+template <typename T>
+struct remove_cv<const volatile T> : remove_cv<T> {};
+
+template <typename T>
 struct decay {
-  typedef typename remove_reference<T>::type type;
+  using type = typename remove_cv<typename remove_reference<T>::type>::type;
 };
 
 template <typename T, typename U>

@@ -56,9 +56,9 @@ class Any {
 
   template <typename T,
             typename = typename enable_if<
-                !is_same<typename remove_reference<T>::type, Any>::value>::type>
+                !is_same<typename decay<T>::type, Any>::value>::type>
   Any(T&& value)
-      : content(std::make_unique<Holder<typename remove_reference<T>::type>>(
+      : content(std::make_unique<Holder<typename decay<T>::type>>(
             std::forward<T>(value))) {}
 
   Any(const Any& other)
@@ -124,7 +124,8 @@ class Any {
     }
 
     if (content->type() == typeid(T)) {
-      auto* holder = static_cast<Holder<T>*>(content.get());
+      using Stored = Holder<typename decay<T>::type>;
+      auto* holder = static_cast<const Stored*>(content.get());
       return holder->value;
     }
 
@@ -150,7 +151,8 @@ class Any {
       return defaultValue;
     }
 
-    auto* holder = static_cast<Holder<T>*>(content.get());
+    using Stored = Holder<typename decay<T>::type>;
+    auto* holder = static_cast<const Stored*>(content.get());
     return holder->value;
   }
 };

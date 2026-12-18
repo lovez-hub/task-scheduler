@@ -127,3 +127,10 @@ TEST(AnyTest, ToString) {
   EXPECT_TRUE(floatValue.toString().find("Float(3.14") != std::string::npos);
   EXPECT_TRUE(boolValue.toString().find("Bool(true)") != std::string::npos);
 }
+
+TEST(AnyTest, ConstValuesAreStoredByValue) {
+  const int value = 42;
+  Any boxed(value);
+  EXPECT_EQ(boxed.cast<int>(), 42);
+  EXPECT_EQ(boxed.castOrDefault<int>(), 42);
+}

@@ -30,6 +30,7 @@ TEST(TypeTraitsTest, Decay) {
   EXPECT_TRUE((is_same<decay<int>::type, int>::value));
   EXPECT_TRUE((is_same<decay<int&>::type, int>::value));
   EXPECT_TRUE((is_same<decay<int&&>::type, int>::value));
+  EXPECT_TRUE((is_same<decay<const volatile int&>::type, int>::value));
 }
 
 TEST(TypeTraitsTest, IsSame) {
@@ -75,8 +76,8 @@ class TestClass {
   void method2() const {}
   int method3(int x) { return x; }
   int method4(int x) const { return x; }
-  void method5(int x) volatile {}
-  void method6(int x) const volatile {}
+  void method5(int) volatile {}
+  void method6(int) const volatile {}
 };
 
 TEST(TypeTraitsTest, IsMemberFunctionPointer) {
